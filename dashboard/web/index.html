@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Raider Registry</title>
+  <style>
+    body{margin:0;background:#0b0f0c;color:#d7e3db;font-family:ui-monospace,Menlo,Consolas,monospace;}
+    .wrap{max-width:980px;margin:0 auto;padding:24px;}
+    h1{letter-spacing:2px;margin:0 0 16px;}
+    .muted{opacity:.6;font-size:12px;}
+    .row{display:grid;grid-template-columns:1fr 1fr;gap:16px;}
+    .card{border:1px solid #1b241e;background:#0f1411;border-radius:10px;padding:16px;}
+    input{width:100%;padding:12px 14px;border-radius:8px;border:1px solid #1b241e;background:#0b0f0c;color:#d7e3db;outline:none;}
+    .tag{padding:2px 8px;border-radius:999px;font-size:11px;border:1px solid #222;}
+    .pos{color:#7CFFB2;border-color:#1f3a2a;}
+    .neu{color:#b8c0c8;border-color:#2a2f33;}
+    .neg{color:#ff7c7c;border-color:#3a1f1f;}
+    ul{margin:8px 0 0;padding-left:18px;}
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <h1>RAIDER REGISTRY</h1>
+
+  <div class="card">
+    <input id="search" placeholder="raider suchen..." />
+    <div class="muted" style="margin-top:8px;">
+      Echos sind momentane Eindrücke. Kein Urteil, nur Feldnotizen.
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:16px;">
+    <h3>Hot Names (7 Tage)</h3>
+    <ul id="hot"></ul>
+  </div>
+
+  <div class="card" style="margin-top:16px;">
+  <h3>Tag-Radar</h3>
+  <div id="radar" class="muted">Lade Tag-Übersicht...</div>
+</div>
+
+
+  <div class="row" style="margin-top:16px;">
+    <div class="card">
+      <h3>Recent Echos</h3>
+      <ul id="recent"></ul>
+    </div>
+    <div class="card">
+      <h3>Raider Profil</h3>
+      <div id="profile" class="muted">Suche einen Namen...</div>
+    </div>
+  </div>
+</div>
+
+<script>
+  const POS=new Set(["friendly","helpful","fairfight"]);
+  const NEU=new Set(["unknown","business"]);
+  const NEG=new Set(["rat","shootfirst","exitcamp"]);
+  const tagClass=t=>POS.has(t)?"tag pos":NEU.has(t)?"tag neu":NEG.has(t)?"tag neg":"tag neu";
+
+  async function loadRecent(){
+    const res=await fetch("/api/echoes/recent");
+    const data=await res.json();
+    const ul=document.getElementById("recent");
+    ul.innerHTML="";
+    data.forEach(e=>{
+      const li=document.createElement("li");
+      li.innerHTML=`<b>${e.raider}</b> <span class="${tagClass(e.tag)}">${e.tag}</span> ${e.note? "— "+e.note:""}`;
+      ul.appendChild(li);
+    });
+  }
+
+  async function loadHot(){
+    const res=await fetch("/api/raiders/hot?days=7");
+    const data=await res.json();
+    const ul=document.getElementById("hot");
+    ul.innerHTML="";
+    data.hot.forEach(h=>{
+      const li=document.createElement("li");
+      li.innerHTML=`<b>${h.raider}</b> <span class="muted">— ${h.count} Echos</span>`;
+      ul.appendChild(li);
+    });
+  }
+
+  async function loadProfile(name){
+    const box=document.getElementById("profile");
+    if(!name){box.textContent="Suche einen Namen...";return;}
+    const res=await fetch("/api/raiders/"+encodeURIComponent(name));
+    const list=await res.json();
+    if(!list.length){box.textContent="Keine Echos in den letzten 30 Tagen.";return;}
+
+    const order=["friendly","helpful","fairfight","unknown","business","rat","shootfirst","exitcamp"];
+    const counts={}; let lastTs=0; const notes=[];
+    list.forEach(e=>{
+      counts[e.tag]=(counts[e.tag]||0)+1;
+      if(e.ts>lastTs) lastTs=e.ts;
+      if(e.note) notes.push(e.note);
+    });
+    const total=list.length;
+
+    const lines=order.filter(t=>counts[t]).map(t=>{
+      const pct=Math.round(counts[t]/total*100);
+      return `<div><span class="${tagClass(t)}">${t}</span> ${pct}% (${counts[t]})</div>`;
+    }).join("");
+
+    const topNotes=notes.slice(-3).map(n=>`<li>${n}</li>`).join("");
+
+    box.innerHTML=`
+      <div><b>${name}</b></div>
+      <div class="muted">Echos (30 Tage): ${total}</div>
+      <div class="muted">Letztes Echo: ${new Date(lastTs).toLocaleString("de-DE")}</div>
+      <div style="margin-top:10px;">${lines}</div>
+      ${topNotes? `<div style="margin-top:10px;"><b>Notizen</b><ul>${topNotes}</ul></div>`:""}
+    `;
+  }
+
+  const input=document.getElementById("search");
+  let t;
+  input.addEventListener("input",()=>{
+    clearTimeout(t);
+    t=setTimeout(()=>loadProfile(input.value.trim()),200);
+  });
+
+  loadRecent();
+  loadHot();
+  // Auto-Refresh alle 10s
+  setInterval(() => {
+    loadRecent();
+    loadHot();
+    loadTagRadar();
+
+    async function loadTagRadar() {
+  const box = document.getElementById("radar");
+  if (!box) return;
+
+  try {
+    const res = await fetch("/api/tags/summary");
+    const data = await res.json();
+
+    function fmt(bucket, label) {
+      if (!bucket.total) {
+        return `<div>${label}: keine Daten</div>`;
+      }
+      const p = (n) => Math.round((n / bucket.total) * 100);
+      return (
+        `<div><b>${label}</b> — ` +
+        `freundlich: ${p(bucket.pos)}% · ` +
+        `neutral: ${p(bucket.neu)}% · ` +
+        `riskant: ${p(bucket.neg)}%</div>`
+      );
+    }
+
+    const d7 = fmt(data.d7, "Letzte 7 Tage");
+    const d30 = fmt(data.d30, "Letzte 30 Tage");
+
+    box.innerHTML = d7 + d30;
+  } catch (err) {
+    box.textContent = "Tag-Radar nicht verfügbar.";
+    console.error("Tag-Radar Fehler:", err);
+  }
+}
+
+
+    const current = input.value.trim();
+    if(current) loadProfile(current);
+  }, 10000);
+</script>
+</body>
+</html>
