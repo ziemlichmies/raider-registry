@@ -1,7 +1,8 @@
 require("dotenv").config();
 const fs = require("fs");
 const path = require("path");
-const { Client, Collection, GatewayIntentBits } = require("discord.js");
+const { Client, Collection, GatewayIntentBits, Events } = require("discord.js");
+const { startArcNewsWatcher } = require("./news/arcNewsWatcher");
 
 const client = new Client({
   intents: [GatewayIntentBits.Guilds],
@@ -11,18 +12,18 @@ client.commands = new Collection();
 
 // Commands laden
 const commandsPath = path.join(__dirname, "commands");
-const commandFiles = fs
-  .readdirSync(commandsPath)
-  .filter((f) => f.endsWith(".js"));
+const commandFiles = fs.readdirSync(commandsPath).filter((f) => f.endsWith(".js"));
 
 for (const file of commandFiles) {
   const command = require(path.join(commandsPath, file));
   client.commands.set(command.data.name, command);
 }
 
-// Ready (neuer Name für zukünftige Versionen)
-client.once("clientReady", () => {
+// Ready (discord.js v15)
+client.once(Events.ClientReady, () => {
   console.log(`Logged in as ${client.user.tag}`);
+  console.log("[arc-news] watcher start");
+  startArcNewsWatcher(client);
 });
 
 client.on("interactionCreate", async (interaction) => {
@@ -35,17 +36,9 @@ client.on("interactionCreate", async (interaction) => {
     await command.execute(interaction);
   } catch (err) {
     console.error(err);
-    if (interaction.replied || interaction.deferred) {
-      await interaction.followUp({
-        content: "Fehler beim Ausführen des Commands.",
-        ephemeral: true,
-      });
-    } else {
-      await interaction.reply({
-        content: "Fehler beim Ausführen des Commands.",
-        ephemeral: true,
-      });
-    }
+    const msg = { content: "Fehler beim Ausführen des Commands.", ephemeral: true };
+    if (interaction.replied || interaction.deferred) await interaction.followUp(msg);
+    else await interaction.reply(msg);
   }
 });
 
