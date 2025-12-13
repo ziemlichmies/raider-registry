@@ -3,6 +3,8 @@ const fs = require("fs");
 const path = require("path");
 const { Client, Collection, GatewayIntentBits, Events } = require("discord.js");
 const { startArcNewsWatcher } = require("./news/arcNewsWatcher");
+const { startSteamPatchWatcher } = require("./news/steamPatchWatcher");
+
 
 const client = new Client({
   intents: [GatewayIntentBits.Guilds],
@@ -24,6 +26,7 @@ client.once(Events.ClientReady, () => {
   console.log(`Logged in as ${client.user.tag}`);
   console.log("[arc-news] watcher start");
   startArcNewsWatcher(client);
+  startSteamPatchWatcher(client);
 });
 
 client.on("interactionCreate", async (interaction) => {
